@@ -1,0 +1,9 @@
+{
+  "name": "ติวสอบ ก.พ. ภาค ก. — นิหน่า",
+  "short_name": "ติว ก.พ. นิหน่า",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fdf6f8",
+  "theme_color": "#ff6b9d",
+  "description": "เว็บติวสอบ ก.พ. ภาค ก. พร้อมระบบสะสม XP, Gem และวิเคราะห์จุดอ่อน"
+}
