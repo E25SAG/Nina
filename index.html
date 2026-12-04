@@ -15,6 +15,13 @@
 </head>
 <body>
 
+<!-- ชั้นละอองแสงฟุ้งฟิ้งพื้นหลัง -->
+<div class="ambient-layer" id="ambient-layer" aria-hidden="true">
+  <div class="ambient-orb orb-1"></div>
+  <div class="ambient-orb orb-2"></div>
+  <div class="ambient-orb orb-3"></div>
+</div>
+
 <div class="app-container">
   <!-- แถบสถานะด้านบน -->
   <div class="top-bar">
@@ -23,9 +30,9 @@
       <span id="sync-dot" class="sync-dot" title="สถานะการเชื่อมต่อ Google Sheet"></span>
     </div>
     <div class="stats-pills">
-      <div class="pill" id="fire-pill" title="วันต่อเนื่อง">
+      <button type="button" class="pill fire-pill-btn" id="fire-pill" onclick="openStreakModal()" title="แตะเพื่อดูสถานะไฟต่อเนื่อง & กู้คืนน้ำแข็ง">
         <span id="top-flame">🕯️</span> <span id="top-streak">0</span> วัน
-      </div>
+      </button>
       <div class="pill xp-pill" title="คะแนนประสบการณ์">
         ⚡ <span id="top-xp">0</span> XP
       </div>
@@ -38,9 +45,54 @@
     </div>
   </div>
 
-  <!-- แถบสุ่มกำลังใจอัตโนมัติทุก 5 วินาทีแบบ Fade (ดึงจากชีท Cheers ใน Google Sheets) -->
+  <!-- แบนเนอร์แจ้งเตือนเมื่อไฟกลายเป็นน้ำแข็ง (แสดงอัตโนมัติเมื่อขาดเรียน 1 วัน) -->
+  <div class="ice-alert-banner" id="ice-alert-banner">
+    <div class="ice-alert-top">
+      <div class="ice-alert-title">
+        <span>❄️ ไฟต่อเนื่อง <span id="ice-frozen-days">0</span> วัน กลายเป็นน้ำแข็ง!</span>
+      </div>
+      <span class="ice-quota-badge">สิทธิ์เดือนนี้: <span id="ice-quota-text">5/5</span> ครั้ง</span>
+    </div>
+    <p class="ice-alert-desc" id="ice-alert-desc">
+      เมื่อวานนิหน่าไม่ได้เข้าติว ไฟเลยแข็งตัว! ต้องกดกู้คืน <b>ภายในวันนี้</b> เท่านั้น (ก่อนเที่ยงคืน) ไม่งั้นสถิติจะรีเซ็ตนะงับ 🧊
+    </p>
+    <div class="ice-alert-actions">
+      <button type="button" class="duo-btn orange" id="ice-recover-btn" onclick="recoverFrozenStreak(event)" style="flex:2; padding:10px 14px; font-size:0.86rem;">
+        🔥 ละลายน้ำแข็ง กู้คืนไฟทันที
+      </button>
+      <button type="button" class="duo-btn blue" onclick="openStreakModal()" style="flex:1; padding:10px 12px; font-size:0.82rem;">
+        📅 ดูปฏิทินไฟ
+      </button>
+    </div>
+  </div>
+
+  <!-- แถบสุ่มกำลังใจอัตโนมัติทุก 5 วินาทีแบบ Fade -->
   <div class="cheer-banner">
     <div class="cheer-text" id="cheer-text">⏳ กำลังโหลดข้อมูลจาก Google Sheet...</div>
+  </div>
+
+  <!-- การ์ดจิตวิทยาการเรียน: เป้าหมายรายวันแบบ Endowed Progress + เช็กพลังใจ -->
+  <div class="psych-daily-card">
+    <div class="psych-top-row">
+      <div class="daily-goal-label">
+        <span>✨ พลังการติววันนี้: <b id="daily-xp-text">10 / 60 XP</b></span>
+      </div>
+      <div class="psych-tools-row">
+        <span class="focus-timer-pill" id="session-focus-pill" title="เวลาโฟกัสรอบนี้ (แนะนำพักสายตาทุก 25 นาที)">🧠 โฟกัส 0 นาที</span>
+        <button type="button" class="psych-guide-btn" onclick="openPsychModal()">💡 จิตวิทยาการติว</button>
+      </div>
+    </div>
+    <div class="daily-bar-track">
+      <div class="daily-bar-fill" id="daily-xp-bar" style="width: 16%;"></div>
+    </div>
+    <div class="mood-row">
+      <div class="mood-pills" id="mood-pills">
+        <button type="button" class="mood-chip active" data-mood="energetic" onclick="setStudyMood('energetic')">⚡ ฟิตพร้อมลุย</button>
+        <button type="button" class="mood-chip" data-mood="calm" onclick="setStudyMood('calm')">🌸 ค่อยเป็นค่อยไป</button>
+        <button type="button" class="mood-chip" data-mood="gentle" onclick="setStudyMood('gentle')">🥺 ล้านิดหน่อย</button>
+      </div>
+    </div>
+    <div class="mood-tip-text" id="mood-tip-text">สมองกำลังตื่นตัวสูงสุด เหมาะกับการทำข้อสอบจับเวลาและฝึกด่านใหม่ๆ มากเลย!</div>
   </div>
 
   <!-- เมนูหลัก 4 โหมด -->
@@ -179,14 +231,118 @@
 
     <!-- ส่วนที่ 2: ทำควิซย่อยประจำรอบ -->
     <div id="quiz-phase" style="display:none;">
+      <div class="quiz-psych-strip">
+        <span class="combo-badge" id="quiz-combo-badge">✨ เริ่มต้นโฟกัส</span>
+        <button type="button" class="recall-toggle-btn" id="recall-toggle-btn" onclick="toggleActiveRecallMode()">
+          🧠 คิดคำตอบก่อนเปิดช้อยส์: ปิด
+        </button>
+      </div>
+
       <div style="font-size:0.8rem; color:#64748b; margin-bottom:6px;">
         หมวด: <b id="q-topic-badge" style="color:var(--blue-dark);">-</b> | ข้อที่ <span id="q-progress">1/3</span>
       </div>
       <div class="q-text" id="q-text"></div>
+
+      <!-- แถบประเมินความมั่นใจ (Metacognition Calibration) -->
+      <div class="confidence-row" id="confidence-row">
+        <span>ความมั่นใจข้อนี้:</span>
+        <button type="button" class="conf-btn active sure" id="conf-sure-btn" onclick="setQuestionConfidence('sure')">🎯 มั่นใจ</button>
+        <button type="button" class="conf-btn" id="conf-unsure-btn" onclick="setQuestionConfidence('unsure')">🤔 ไม่แน่ใจ / เดา</button>
+      </div>
+
+      <!-- ม่าน Active Recall (ซ่อนตัวเลือกชั่วคราวเพื่อให้สมองดึงความจำ) -->
+      <div class="active-recall-veil" id="active-recall-veil" style="display:none;">
+        <div style="font-weight:700; color:#6b21a8; margin-bottom:6px;">🧠 ลองคิดคำตอบในใจก่อนนะนิหน่า!</div>
+        <p style="font-size:0.8rem; color:#7e22ce; margin:0 0 10px 0;">การนึกคำตอบเองก่อนเห็นตัวเลือก ช่วยเพิ่มความจำระยะยาวได้มากกว่าอ่านเฉยๆ ถึง 2 เท่า</p>
+        <button type="button" class="duo-btn purple" style="max-width:240px; padding:9px 14px; font-size:0.85rem;" onclick="revealQuizChoices()">
+          คิดออกแล้ว! เปิดตัวเลือก ✨
+        </button>
+      </div>
+
       <div class="opt-list" id="opt-list"></div>
       <div class="feedback-banner" id="feedback-banner"></div>
       <button class="duo-btn" id="next-q-btn" onclick="nextQuestion()" style="display:none; margin-top:14px;">ข้อต่อไป ➡️</button>
     </div>
+  </div>
+</div>
+
+<!-- Modal สถานะไฟต่อเนื่อง & กู้คืนไฟน้ำแข็ง -->
+<div class="lesson-modal" id="streak-modal">
+  <div class="lesson-card" style="max-width:480px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <span style="font-weight:800; color:var(--primary-dark); font-size:1rem;">🔥 สถานะไฟต่อเนื่อง & ระบบน้ำแข็ง</span>
+      <button onclick="closeStreakModal()" style="background:#f1f5f9; border:none; width:32px; height:32px; border-radius:50%; font-size:1.1rem; cursor:pointer; color:#64748b;">✖</button>
+    </div>
+
+    <div class="streak-hero-box mode-fire" id="streak-hero-box">
+      <div class="streak-hero-icon" id="streak-modal-icon">🔥</div>
+      <h3 id="streak-modal-title" style="margin:6px 0 4px 0; font-size:1.25rem; color:#9a3412;">ไฟต่อเนื่อง 0 วัน</h3>
+      <p id="streak-modal-sub" style="margin:0; font-size:0.84rem; color:#7c2d12; line-height:1.45;"></p>
+    </div>
+
+    <div style="font-size:0.82rem; font-weight:700; color:#475569; margin-bottom:4px;">📅 ประวัติความต่อเนื่อง 7 วันล่าสุด</div>
+    <div class="week-strip" id="streak-week-strip"></div>
+
+    <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:16px; padding:12px 14px; margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span style="font-weight:700; font-size:0.84rem; color:#0369a1;">🧊 สิทธิ์กู้คืนไฟน้ำแข็งเดือนนี้</span>
+        <span style="font-weight:800; font-size:0.88rem; color:#0284c7;" id="modal-quota-count">เหลือ 5 / 5 ครั้ง</span>
+      </div>
+      <div style="font-size:0.78rem; color:#64748b; line-height:1.5;">
+        • ต้องเข้าติวทุกวัน หากขาด 1 วัน ไฟจะกลายเป็น <b>น้ำแข็ง (🧊)</b><br>
+        • กู้คืนไฟน้ำแข็งได้สูงสุด <b>เดือนละ 5 ครั้ง</b> (รีเซ็ตทุกวันที่ 1 ของเดือน)<br>
+        • <b>สำคัญ:</b> ต้องกดกู้คืน <b>ภายในวันที่เป็นน้ำแข็งเท่านั้น</b> หากปล่อยข้ามวันจะไม่สามารถกู้คืนได้และสถิติจะเริ่มต้นใหม่
+      </div>
+    </div>
+
+    <button type="button" class="duo-btn orange" id="modal-recover-btn" onclick="recoverFrozenStreak(event)" style="display:none; margin-bottom:8px;">
+      🔥 ละลายน้ำแข็ง กู้คืนไฟทันที (ใช้สิทธิ์ 1 ครั้ง)
+    </button>
+    <button type="button" class="duo-btn pink" onclick="closeStreakModal()">เข้าใจแล้ว ลุยต่อเลย! 💖</button>
+  </div>
+</div>
+
+<!-- Modal แดชบอร์ดจิตวิทยาการติวสอบ -->
+<div class="lesson-modal" id="psych-modal">
+  <div class="lesson-card" style="max-width:520px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <span style="font-weight:800; color:#7e22ce; font-size:1rem;">🧠 ระบบจิตวิทยาการติวของนิหน่า</span>
+      <button onclick="closePsychModal()" style="background:#f1f5f9; border:none; width:32px; height:32px; border-radius:50%; font-size:1.1rem; cursor:pointer; color:#64748b;">✖</button>
+    </div>
+
+    <div style="background:linear-gradient(135deg,#faf5ff,#fdf2f8); border:1.5px solid #f3e8ff; border-radius:16px; padding:13px; margin-bottom:12px;">
+      <div style="font-weight:700; font-size:0.86rem; color:#6b21a8; margin-bottom:6px;">🎯 ตั้งเป้าหมายเวลาติวประจำวัน (Implementation Intention)</div>
+      <p style="font-size:0.78rem; color:#64748b; margin:0 0 8px 0;">งานวิจัยพบว่าการระบุเวลาและบริบทชัดเจน ช่วยให้สมองลงมือทำได้สำเร็จเพิ่มขึ้น 2–3 เท่า</p>
+      <select id="daily-intention-select" onchange="saveStudyIntention(this.value)" style="width:100%; padding:9px 12px; border-radius:12px; border:1.5px solid #d8b4fe; font-family:'Prompt',sans-serif; font-size:0.84rem; font-weight:600; color:#4c1d95; background:white;">
+        <option value="หลังตื่นนอนตอนเช้า จะติววันละ 1 รอบก่อนเริ่มวัน">🌅 หลังตื่นนอนตอนเช้า จะติววันละ 1 รอบก่อนเริ่มวัน</option>
+        <option value="ช่วงพักกลางวัน จะหยิบขึ้นมาทำควิซสั้นๆ 1 รอบ">☀️ ช่วงพักกลางวัน จะหยิบขึ้นมาทำควิซสั้นๆ 1 รอบ</option>
+        <option value="หลังอาหารเย็น จะติววันละ 1–2 รอบเพื่อรักษาไฟ">🌆 หลังอาหารเย็น จะติววันละ 1–2 รอบเพื่อรักษาไฟ</option>
+        <option value="ก่อนเข้านอน จะทบทวนข้อที่ยังไม่แม่น 1 รอบ">🌙 ก่อนเข้านอน จะทบทวนข้อที่ยังไม่แม่น 1 รอบ</option>
+      </select>
+    </div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+      <div style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:14px; padding:11px;">
+        <div style="font-size:0.74rem; color:#1d4ed8; font-weight:700;">🧠 Active Recall</div>
+        <div style="font-size:1.15rem; font-weight:800; color:#1e3a8a;" id="stat-recall-count">0 ครั้ง</div>
+        <div style="font-size:0.7rem; color:#3b82f6;">ดึงความจำก่อนดูช้อยส์</div>
+      </div>
+      <div style="background:#fffbeb; border:1.5px solid #fde68a; border-radius:14px; padding:11px;">
+        <div style="font-size:0.74rem; color:#b45309; font-weight:700;">🤔 ข้อที่ตอบแบบไม่ชัวร์</div>
+        <div style="font-size:1.15rem; font-weight:800; color:#78350f;" id="stat-uncertain-count">0 ข้อ</div>
+        <div style="font-size:0.7rem; color:#d97706;">กันหลงคิดว่าจำได้แล้ว</div>
+      </div>
+    </div>
+
+    <div style="background:#f8fafc; border:1.5px solid #e2e8f0; border-radius:16px; padding:12px; font-size:0.79rem; color:#475569; line-height:1.55; margin-bottom:12px;">
+      <b style="color:#1e293b;">✨ กลไกจิตวิทยาที่ทำงานอัตโนมัติในเว็บนี้:</b><br>
+      1. <b>Spaced Repetition:</b> ตัดข้อที่ตอบถูกชัวร์เกิน 3 ครั้งออก และวนข้อที่ตอบผิดหรือตอบแบบ "ไม่แน่ใจ" กลับมาทวน<br>
+      2. <b>Growth Mindset:</b> เปลี่ยนทุกข้อที่ผิดให้เป็นจุดสังเกตและสร้างเส้นใยประสาทใหม่โดยไม่ตัดสิน<br>
+      3. <b>Variable-Ratio Reward:</b> สุ่มแจกกล่องพลังใจโบนัสพิเศษระหว่างติวเพื่อกระตุ้นแรงจูงใจอย่างต่อเนื่อง<br>
+      4. <b>Pomodoro Consolidation:</b> เตือนพักสายตาทุก 25 นาที เพื่อให้สมองจัดเก็บความจำระยะยาว
+    </div>
+
+    <button type="button" class="duo-btn purple" onclick="closePsychModal()">กลับไปติวต่อเลย ✨</button>
   </div>
 </div>
 
@@ -199,6 +355,10 @@
   <div class="reward-badges-row">
     <div class="xp-badge-big" id="celeb-xp">+40 XP ⚡</div>
     <div class="gem-badge-big" id="celeb-gem">+10 Gem 💎</div>
+  </div>
+  <div class="mystery-chest-box" id="mystery-chest-box" style="display:none;">
+    <div style="font-weight:800; color:#86198f; font-size:0.92rem; margin-bottom:3px;" id="mystery-chest-title">🎁 กล่องสุ่มพลังใจพิเศษ!</div>
+    <div style="font-size:0.82rem; color:#701a75;" id="mystery-chest-desc"></div>
   </div>
   <button class="duo-btn pink" style="max-width:260px; margin-top:10px;" onclick="closeCelebration()">เยี่ยมเลย! ไปต่อ 🚀</button>
 </div>

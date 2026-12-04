@@ -1,7 +1,9 @@
 // =========================================================
 // Google Apps Script API สำหรับ "ฐานข้อมูลติว ก.พ. นิหน่า"
-// รองรับทั้งชีทแบบ 9 คอลัมน์ (ไม่มีคอลัมน์รอบ) และ 10 คอลัมน์ (มีคอลัมน์รอบ) อัตโนมัติ
+// รองรับชีทแบบ 9 หรือ 10 คอลัมน์อัตโนมัติ + ระบบไฟต่อเนื่อง & น้ำแข็ง (กู้คืนได้ 5 ครั้ง/เดือน ภายในวันที่เป็นน้ำแข็ง)
 // =========================================================
+
+const MAX_MONTHLY_RECOVERIES = 5;
 
 function readQuestionsFromSheet(ss, sheetName, subjCode) {
   const sheet = ss.getSheetByName(sheetName);
@@ -13,7 +15,6 @@ function readQuestionsFromSheet(ss, sheetName, subjCode) {
   const headers = allRows[0].map(h => String(h || "").toLowerCase().trim());
   const rows = allRows.slice(1);
 
-  // ตรวจจับอัตโนมัติว่าคอลัมน์ C (index 2) เป็น "รอบ (Round)" หรือ "XP"
   const hasRoundCol = headers[2] && (headers[2].includes("รอบ") || headers[2].includes("round"));
 
   let list = [];
@@ -56,16 +57,33 @@ function calcStars(score, total) {
   return 1;
 }
 
+function formatDateTz(dateObj, tz) {
+  return Utilities.formatDate(dateObj, tz, "yyyy-MM-dd");
+}
+
+function getThaiDayShort(dateObj, tz) {
+  const dow = Number(Utilities.formatDate(dateObj, tz, "u")); // 1=Mon ... 7=Sun
+  const map = { 1: "จ.", 2: "อ.", 3: "พ.", 4: "พฤ.", 5: "ศ.", 6: "ส.", 7: "อา." };
+  return map[dow] || "";
+}
+
 function doGet(e) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName("Progress");
   const rows = sheet ? sheet.getDataRange().getValues().slice(1) : [];
 
   const tz = "Asia/Bangkok";
-  const todayStr = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
-  const yesterday = new Date();
+  const now = new Date();
+  const todayStr = formatDateTz(now, tz);
+  const currentMonthStr = todayStr.substring(0, 7);
+
+  const yesterday = new Date(now.getTime());
   yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = Utilities.formatDate(yesterday, tz, "yyyy-MM-dd");
+  const yesterdayStr = formatDateTz(yesterday, tz);
+
+  const dayBeforeYesterday = new Date(now.getTime());
+  dayBeforeYesterday.setDate(dayBeforeYesterday.getDate() - 2);
+  const dayBeforeYesterdayStr = formatDateTz(dayBeforeYesterday, tz);
 
   let totalXP = 0;
   let totalGem = 0;
@@ -73,6 +91,8 @@ function doGet(e) {
   let completedLessons = new Set();
   let lessonStars = {};
   let activeDates = new Set();
+  let recoveredDates = new Set();
+  let recoveredDatesThisMonth = new Set();
   let topicStats = {};
   let wrongQuestionIds = new Set();
   let questionCorrectCounts = {};
@@ -82,11 +102,11 @@ function doGet(e) {
     const rawDate = r[0];
     if (!rawDate) return;
     const dateStr = (rawDate instanceof Date)
-      ? Utilities.formatDate(rawDate, tz, "yyyy-MM-dd")
+      ? formatDateTz(rawDate, tz)
       : String(rawDate).substring(0, 10);
 
-    const lessonId = String(r[1]);
-    const subject  = String(r[2]);
+    const lessonId = String(r[1] || "").trim();
+    const subject  = String(r[2] || "").trim();
     const scoreVal = Number(r[3]) || 0;
     const totalVal = Number(r[4]) || 0;
     const xp       = Number(r[5]) || 0;
@@ -97,6 +117,22 @@ function doGet(e) {
     if (lessonId === "REDEEM") {
       totalGem += gem;
       redeemedRewards.push({ date: dateStr, reward: subject, cost: Math.abs(gem) });
+    } else if (lessonId === "STREAK_RECOVER") {
+      let targetDate = "";
+      let recMonth = dateStr.substring(0, 7);
+      if (metaStr) {
+        try {
+          const meta = JSON.parse(metaStr);
+          if (meta.recoveredDate) targetDate = String(meta.recoveredDate).substring(0, 10);
+          if (meta.recoverMonth) recMonth = String(meta.recoverMonth).substring(0, 7);
+        } catch (err) {}
+      }
+      if (targetDate) {
+        recoveredDates.add(targetDate);
+      }
+      if (recMonth === currentMonthStr) {
+        recoveredDatesThisMonth.add(targetDate || dateStr);
+      }
     } else {
       totalXP += xp;
       totalGem += gem;
@@ -133,24 +169,89 @@ function doGet(e) {
     }
   });
 
-  const todayActive = activeDates.has(todayStr);
-  let streakDays = 0;
-  let checkDate = new Date();
-  if (!todayActive) {
-    if (activeDates.has(yesterdayStr)) {
-      checkDate.setDate(checkDate.getDate() - 1);
-    }
-  }
-  if (todayActive || activeDates.has(yesterdayStr)) {
+  // ฟังก์ชันนับวันต่อเนื่องย้อนหลัง (วันที่กู้คืนน้ำแข็งจะทำหน้าที่เป็นสะพานเชื่อมให้ไฟไม่ขาด)
+  function countStreakEndingAt(endDateObj) {
+    let count = 0;
+    let cursor = new Date(endDateObj.getTime());
     while (true) {
-      const dStr = Utilities.formatDate(checkDate, tz, "yyyy-MM-dd");
+      const dStr = formatDateTz(cursor, tz);
       if (activeDates.has(dStr)) {
-        streakDays++;
-        checkDate.setDate(checkDate.getDate() - 1);
+        count++;
+        cursor.setDate(cursor.getDate() - 1);
+      } else if (recoveredDates.has(dStr)) {
+        cursor.setDate(cursor.getDate() - 1);
       } else {
         break;
       }
     }
+    return count;
+  }
+
+  const todayActive = activeDates.has(todayStr);
+  const yesterdayProtected = activeDates.has(yesterdayStr) || recoveredDates.has(yesterdayStr);
+  const dayBeforeYesterdayProtected = activeDates.has(dayBeforeYesterdayStr) || recoveredDates.has(dayBeforeYesterdayStr);
+
+  const monthlyRecoveriesUsed = recoveredDatesThisMonth.size;
+  const monthlyRecoveriesLeft = Math.max(0, MAX_MONTHLY_RECOVERIES - monthlyRecoveriesUsed);
+
+  let streakState = "broken"; // "active" | "pending" | "frozen" | "broken"
+  let streakDays = 0;
+  let frozenDays = 0;
+  let canRecoverToday = false;
+  let recoveryTargetDate = "";
+
+  if (yesterdayProtected) {
+    if (todayActive) {
+      streakState = "active";
+      streakDays = countStreakEndingAt(now);
+    } else {
+      streakState = "pending";
+      streakDays = countStreakEndingAt(yesterday);
+    }
+  } else if (dayBeforeYesterdayProtected) {
+    const trapped = countStreakEndingAt(dayBeforeYesterday);
+    if (trapped > 0) {
+      streakState = "frozen";
+      frozenDays = trapped;
+      streakDays = todayActive ? (trapped + 1) : trapped;
+      canRecoverToday = (monthlyRecoveriesLeft > 0);
+      recoveryTargetDate = yesterdayStr;
+    } else {
+      streakState = todayActive ? "active" : "broken";
+      streakDays = todayActive ? 1 : 0;
+    }
+  } else {
+    if (todayActive) {
+      streakState = "active";
+      streakDays = 1;
+    } else {
+      streakState = "broken";
+      streakDays = 0;
+    }
+  }
+
+  // สร้างประวัติ 7 วันล่าสุดสำหรับแสดงบนปฏิทินไฟและน้ำแข็ง
+  let recentDays = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    let d = new Date(now.getTime());
+    d.setDate(d.getDate() - offset);
+    let dStr = formatDateTz(d, tz);
+    let status = "missed";
+    if (activeDates.has(dStr)) {
+      status = "active";
+    } else if (recoveredDates.has(dStr)) {
+      status = "recovered";
+    } else if (dStr === yesterdayStr && streakState === "frozen") {
+      status = "frozen";
+    } else if (dStr === todayStr) {
+      status = "today_pending";
+    }
+    recentDays.push({
+      date: dStr,
+      dayLabel: getThaiDayShort(d, tz),
+      dayNum: Number(dStr.slice(-2)),
+      status: status
+    });
   }
 
   const allQuestions = [
@@ -169,8 +270,20 @@ function doGet(e) {
   }
 
   const result = {
+    serverDate: todayStr,
+    serverMonth: currentMonthStr,
     streakDays: streakDays,
     todayActive: todayActive,
+    streakState: streakState,
+    frozenDays: frozenDays,
+    canRecoverToday: canRecoverToday,
+    recoveryTargetDate: recoveryTargetDate,
+    monthlyRecoveriesUsed: monthlyRecoveriesUsed,
+    monthlyRecoveriesLeft: monthlyRecoveriesLeft,
+    maxMonthlyRecoveries: MAX_MONTHLY_RECOVERIES,
+    recentDays: recentDays,
+    activeDates: Array.from(activeDates),
+    recoveredDates: Array.from(recoveredDates),
     totalXP: totalXP,
     totalGem: totalGem,
     totalStudyMinutes: Math.round(totalStudySec / 60),
